@@ -118,14 +118,19 @@ def assign_players_by_court_half(court_keypoints, player_detections, video_frame
     Identity comes from where a player stands, not from a track id, so it is
     immune to id churn across cuts. Output is keyed to ids 1/2 as the downstream
     stats/height tables expect; cutaway frames yield an empty dict.
+
+    Returns (player_detections, is_play) where is_play[i] is True when frame i
+    shows the main play camera (passed the cutaway gate).
     """
     y_net, (xlo, xhi, ylo, yhi) = _court_bounds(court_keypoints)
     kp = [(court_keypoints[i], court_keypoints[i + 1]) for i in range(0, len(court_keypoints), 2)]
     ref = _small_gray(video_frames[0])
 
-    out = []
+    out, is_play = [], []
     for frame, dets in zip(video_frames, player_detections):
-        if float((ref * _small_gray(frame)).sum()) < sim_threshold:
+        play = float((ref * _small_gray(frame)).sum()) >= sim_threshold
+        is_play.append(play)
+        if not play:
             out.append({})  # camera cut / non-play shot
             continue
         top, bottom = [], []
@@ -141,7 +146,31 @@ def assign_players_by_court_half(court_keypoints, player_detections, video_frame
         if bottom:
             players[2] = min(bottom, key=lambda t: t[0])[1]
         out.append(players)
-    return out
+    return out, is_play
+
+
+def compute_rally_numbers(is_play, min_cut_frames=13):
+    """Assign a 0-based rally index to every frame.
+
+    A rally is a contiguous run of play-camera frames; the next play segment
+    after a cutaway is a new rally. A new rally is only started once the play
+    camera has returned after a cutaway lasting at least `min_cut_frames`
+    (~0.5s at 25fps), so a brief single-frame gate dropout inside a point does
+    not split it into two rallies. The first rally is numbered 0; frames before
+    any play (e.g. an intro) also read 0.
+    """
+    rally = [0] * len(is_play)
+    cur = -1
+    cut_len = min_cut_frames  # so the first play frame opens rally 0
+    for i, p in enumerate(is_play):
+        if p:
+            if cut_len >= min_cut_frames:
+                cur += 1
+            cut_len = 0
+        else:
+            cut_len += 1
+        rally[i] = max(cur, 0)
+    return rally
 
 
 def main():
@@ -184,7 +213,10 @@ def main():
     court_line_detector = CourtLineDetector("models/keypoints_model.pth")
     court_keypoints = court_line_detector.predict(video_frames[0])
 
-    player_detections = assign_players_by_court_half(court_keypoints, player_detections, video_frames)
+    player_detections, play_frame_mask = assign_players_by_court_half(
+        court_keypoints, player_detections, video_frames)
+    rally_numbers = compute_rally_numbers(play_frame_mask)
+    stage(f"  segmented into {max(rally_numbers) + 1} rallies")
 
     stage("Building mini-court + detecting shots ...")
     mini_court = MiniCourt(video_frames[0])
@@ -266,13 +298,15 @@ def main():
     player_stats_data_df['player_2_average_player_speed'] = (
         player_stats_data_df['player_2_total_player_speed'] / player_stats_data_df['player_1_number_of_shots'])
 
+    # Per-frame rally index (frames are ordered 0..N-1 after the merge above).
+    player_stats_data_df['rally_num'] = rally_numbers
+
     # Draw overlays
     stage("Drawing overlays ...")
     output = player_tracker.draw_bboxes(video_frames, player_detections)
     output = ball_tracker.draw_bboxes(output, ball_detections)
-    # Only overlay court keypoints on play frames (where players were assigned);
-    # on cutaways the frame-0 keypoints would land on arbitrary spots.
-    play_frame_mask = [bool(d) for d in player_detections]
+    # Only overlay court keypoints on play frames; on cutaways the frame-0
+    # keypoints would land on arbitrary spots.
     output = court_line_detector.draw_keypoints_on_video(output, court_keypoints, draw_mask=play_frame_mask)
     output = mini_court.draw_mini_court(output)
     output = mini_court.draw_points_on_mini_court(output, player_mini_court_detections)

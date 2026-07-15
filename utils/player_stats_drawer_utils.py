@@ -3,6 +3,10 @@ import cv2
 
 
 def draw_player_stats(output_video_frames, player_stats):
+    # Optional rally counter: only shown when the caller supplies a rally_num
+    # column (keeps main.py, which doesn't, working unchanged).
+    has_rally = 'rally_num' in player_stats.columns
+
     for index, row in player_stats.iterrows():
         player_1_shot_speed = row['player_1_last_shot_speed']
         player_2_shot_speed = row['player_2_last_shot_speed']
@@ -18,7 +22,7 @@ def draw_player_stats(output_video_frames, player_stats):
         shapes = np.zeros_like(frame, np.uint8)
 
         width = 350
-        height = 230
+        height = 265 if has_rally else 230
 
         start_x = frame.shape[1] - 400
         start_y = frame.shape[0] - 500
@@ -62,5 +66,10 @@ def draw_player_stats(output_video_frames, player_stats):
         text = f"{avg_player_1_speed:.1f} km/h    {avg_player_2_speed:.1f} km/h"
         output_video_frames[index] = cv2.putText(output_video_frames[index], text, (start_x + 130, start_y + 200),
                                                  cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+
+        if has_rally:
+            text = f"Rally: {int(row['rally_num'])}"
+            output_video_frames[index] = cv2.putText(output_video_frames[index], text, (start_x + 10, start_y + 245),
+                                                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
 
     return output_video_frames
