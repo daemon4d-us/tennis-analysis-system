@@ -3,6 +3,7 @@ import cv2
 import pickle
 import os
 import sys
+from tqdm import tqdm
 sys.path.append('../')
 from utils import measure_distance, get_center_of_bbox
 
@@ -61,7 +62,7 @@ class PlayerTracker:
                 print(f"An error occurred while loading the stub: {e}")
 
                 # Process each frame to detect players
-        for frame in frames:
+        for frame in tqdm(frames, desc="Detecting players", unit="f"):
             player_dict = self.detect_frame(frame)
             player_detections.append(player_dict)
 
@@ -78,7 +79,7 @@ class PlayerTracker:
         return player_detections
 
     def detect_frame(self,frame):
-        results = self.model.track(frame, persist=True)[0]
+        results = self.model.track(frame, persist=True, verbose=False)[0]
         id_name_dict = results.names
 
         player_dict = {}

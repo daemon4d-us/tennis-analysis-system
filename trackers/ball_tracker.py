@@ -3,6 +3,7 @@ import cv2
 import pickle
 import pandas as pd
 import os
+from tqdm import tqdm
 
 
 class BallTracker:
@@ -72,7 +73,7 @@ class BallTracker:
             except Exception as e:
                 print(f"An error occurred while loading the stub: {e}")
 
-        for frame in frames:
+        for frame in tqdm(frames, desc="Detecting ball", unit="f"):
             player_dict = self.detect_frame(frame)
             ball_detections.append(player_dict)
 
@@ -88,7 +89,7 @@ class BallTracker:
         return ball_detections
 
     def detect_frame(self, frame):
-        results = self.model.predict(frame, conf=0.15)[0]
+        results = self.model.predict(frame, conf=0.15, verbose=False)[0]
 
         ball_dict = {}
         for box in results.boxes:
