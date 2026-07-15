@@ -13,3 +13,9 @@ tracker_stubs/
 output_videos/
 # local sample clips (large / symlinked to external assets)
 inputs/sample2*.mp4
+
+# generated ML artifacts (harvested labels, extracted frames, checkpoints, tracks)
+ball_tracking/labels/
+ball_tracking/dataset/
+ball_tracking/runs/
+ball_tracking/tracks/

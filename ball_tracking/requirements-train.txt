@@ -1,0 +1,10 @@
+# TrackNet training deps for a fresh cloud box (e.g. Nebius H100).
+# Install torch/torchvision matching the box's CUDA first, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+torch>=2.2
+torchvision>=0.17
+opencv-python-headless>=4.9
+numpy>=1.26
+pandas>=2.0
+tqdm>=4.66
+ultralytics>=8.1   # only needed for harvest_labels.py (label bootstrap)
