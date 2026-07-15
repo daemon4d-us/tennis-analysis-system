@@ -64,10 +64,16 @@ All under `ball_tracking/`. Runs locally for prep; train on the cloud H100.
    python -m ball_tracking.prepare_dataset --labels "ball_tracking/labels/*_neg_labels.csv" \
        --res 288 512 --out ball_tracking/dataset --append
    ```
-3. **Train** (on the H100):
+3. **Train** (on the H100). One-command helper (installs deps, checks GPU +
+   dataset, launches with H100 defaults; anything after `--` passes through):
+   ```
+   scripts/train_tracknet_cloud.sh                    # BATCH=64 EPOCHS=40 by default
+   BATCH=96 EPOCHS=60 scripts/train_tracknet_cloud.sh # override via env
+   ```
+   Or drive it directly:
    ```
    python -m ball_tracking.train --data ball_tracking/dataset \
-       --epochs 40 --batch 32 --workers 16 --amp --out ball_tracking/runs/tracknet_v1
+       --epochs 40 --batch 64 --workers 32 --amp --out ball_tracking/runs/tracknet_v1
    ```
 4. **Infer / measure coverage** vs the 28% baseline:
    ```
