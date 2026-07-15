@@ -22,7 +22,7 @@ from tqdm import tqdm
 from ultralytics import YOLO
 
 
-def harvest(video_path, model, conf, out_dir):
+def harvest(video_path, model, conf, out_dir, stride=1, max_frames=None):
     os.makedirs(out_dir, exist_ok=True)
     stem = os.path.splitext(os.path.basename(video_path))[0]
     out_csv = os.path.join(out_dir, f"{stem}_ball_labels.csv")
@@ -31,17 +31,29 @@ def harvest(video_path, model, conf, out_dir):
     if not cap.isOpened():
         raise FileNotFoundError(video_path)
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or None
+    if max_frames is not None and total is not None:
+        total = min(total, max_frames)
 
-    n_det = 0
+    n_det = n_seen = 0
     with open(out_csv, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["clip", "frame", "x", "y", "visible", "conf"])
         idx = 0
         with tqdm(total=total, desc=f"harvest {stem}", unit="f") as bar:
             while True:
+                if max_frames is not None and idx >= max_frames:
+                    break
+                # Only decode+detect on sampled frames; grab() skips the rest cheaply.
+                if idx % stride != 0:
+                    if not cap.grab():
+                        break
+                    idx += 1
+                    bar.update(1)
+                    continue
                 ok, frame = cap.read()
                 if not ok:
                     break
+                n_seen += 1
                 res = model.predict(frame, conf=conf, verbose=False)[0]
                 if len(res.boxes):
                     # highest-confidence ball box this frame
@@ -53,7 +65,8 @@ def harvest(video_path, model, conf, out_dir):
                 idx += 1
                 bar.update(1)
     cap.release()
-    print(f"  {stem}: {n_det}/{idx} frames labeled ({100*n_det/max(idx,1):.1f}%) -> {out_csv}")
+    print(f"  {stem}: {n_det}/{n_seen} sampled frames labeled "
+          f"({100*n_det/max(n_seen,1):.1f}%), stride={stride} -> {out_csv}")
     return out_csv
 
 
@@ -62,12 +75,14 @@ def main():
     ap.add_argument("--videos", nargs="+", required=True)
     ap.add_argument("--model", default="models/best.pt")
     ap.add_argument("--conf", type=float, default=0.5, help="min YOLO confidence for a label")
+    ap.add_argument("--stride", type=int, default=1, help="detect on every Nth frame")
+    ap.add_argument("--max-frames", type=int, default=None, help="cap frames scanned per video")
     ap.add_argument("--out-dir", default="ball_tracking/labels")
     args = ap.parse_args()
 
     model = YOLO(args.model)
     for v in args.videos:
-        harvest(v, model, args.conf, args.out_dir)
+        harvest(v, model, args.conf, args.out_dir, stride=args.stride, max_frames=args.max_frames)
 
 
 if __name__ == "__main__":
