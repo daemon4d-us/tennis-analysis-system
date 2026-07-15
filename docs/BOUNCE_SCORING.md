@@ -55,6 +55,15 @@ All under `ball_tracking/`. Runs locally for prep; train on the cloud H100.
    python -m ball_tracking.prepare_dataset --labels "ball_tracking/labels/*.csv" \
        --res 288 512 --out ball_tracking/dataset
    ```
+2b. **Mine negatives** (teach the net "no ball" — deep-cutaway frames with low
+   similarity to the play camera; strict threshold avoids replays, guard avoids
+   in-rally misses). Appended to the same dataset:
+   ```
+   python -m ball_tracking.harvest_negatives --videos inputs/*.mp4 \
+       --labels-dir ball_tracking/labels --stride 15 --sim-thresh 0.25 --max-neg 500
+   python -m ball_tracking.prepare_dataset --labels "ball_tracking/labels/*_neg_labels.csv" \
+       --res 288 512 --out ball_tracking/dataset --append
+   ```
 3. **Train** (on the H100):
    ```
    python -m ball_tracking.train --data ball_tracking/dataset \

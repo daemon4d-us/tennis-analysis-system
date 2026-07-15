@@ -29,6 +29,9 @@ def main():
     ap.add_argument("--labels", nargs="+", required=True, help="harvest CSV(s); globs ok")
     ap.add_argument("--res", type=int, nargs=2, default=[288, 512], help="H W")
     ap.add_argument("--out", default="ball_tracking/dataset")
+    ap.add_argument("--append", action="store_true",
+                    help="add to an existing dataset/manifest instead of overwriting "
+                         "(e.g. to fold in negatives without re-extracting positives)")
     args = ap.parse_args()
     H, W = args.res
 
@@ -37,8 +40,12 @@ def main():
     frames_root = os.path.join(args.out, "frames")
     os.makedirs(frames_root, exist_ok=True)
 
-    manifest = open(os.path.join(args.out, "manifest.csv"), "w", newline="")
-    mw = csv.writer(manifest); mw.writerow(["clip_stem", "frame", "x", "y", "visible"])
+    manifest_path = os.path.join(args.out, "manifest.csv")
+    write_header = not (args.append and os.path.exists(manifest_path))
+    manifest = open(manifest_path, "a" if args.append else "w", newline="")
+    mw = csv.writer(manifest)
+    if write_header:
+        mw.writerow(["clip_stem", "frame", "x", "y", "visible"])
     n_samples = 0
 
     for clip, g in df.groupby("clip"):
