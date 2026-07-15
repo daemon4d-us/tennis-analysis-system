@@ -127,15 +127,15 @@ class MiniCourt():
         return frame
 
     def draw_background_rectangle(self, frame):
-        shapes = np.zeros_like(frame, np.uint8)
-        # Draw the rectangle
-        cv2.rectangle(shapes, (self.start_x, self.start_y), (self.end_x, self.end_y), (255, 255, 255), cv2.FILLED)
-        out = frame.copy()
-        alpha = 0.5
-        mask = shapes.astype(bool)
-        out[mask] = cv2.addWeighted(frame, alpha, shapes, 1 - alpha, 0)[mask]
-
-        return out
+        # Blend a translucent white box only over the mini-court region, in place.
+        # (The previous version did frame.copy() for every frame, which doubled
+        # peak RAM to ~2x the clip size and OOM-killed long full-res runs.)
+        x1, y1 = int(self.start_x), int(self.start_y)
+        x2, y2 = int(self.end_x), int(self.end_y)
+        sub = frame[y1:y2, x1:x2]
+        white = np.full_like(sub, 255)
+        cv2.addWeighted(sub, 0.5, white, 0.5, 0, dst=sub)
+        return frame
 
     def draw_mini_court(self, frames):
         output_frames = []
@@ -200,6 +200,12 @@ class MiniCourt():
         for frame_num, player_bbox in enumerate(player_boxes):
             ball_box = ball_boxes[frame_num][1]
             ball_position = get_center_of_bbox(ball_box)
+            # No chosen players visible this frame (e.g. camera cut away): emit an
+            # empty player dict and keep the ball list aligned with the frame count.
+            if not player_bbox:
+                output_player_boxes.append({})
+                output_ball_boxes.append(output_ball_boxes[-1] if output_ball_boxes else {1: ball_position})
+                continue
             closest_player_id_to_ball = min(player_bbox.keys(), key=lambda x: measure_distance(ball_position,
                                                                                                get_center_of_bbox(
                                                                                                    player_bbox[x])))
@@ -218,14 +224,18 @@ class MiniCourt():
                 frame_index_min = max(0, frame_num - 20)
                 frame_index_max = min(len(player_boxes), frame_num + 50)
                 bboxes_heights_in_pixels = [get_height_of_bbox(player_boxes[i][player_id]) for i in
-                                            range(frame_index_min, frame_index_max)]
-                max_player_height_in_pixels = max(bboxes_heights_in_pixels)
+                                            range(frame_index_min, frame_index_max)
+                                            if player_id in player_boxes[i]]
+                # chosen track id can be absent from the window on broadcast cuts;
+                # fall back to the current frame's bbox height
+                max_player_height_in_pixels = max(bboxes_heights_in_pixels) if bboxes_heights_in_pixels \
+                    else get_height_of_bbox(bbox)
 
                 mini_court_player_position = self.get_mini_court_coordinates(foot_position,
                                                                              closest_key_point,
                                                                              closest_key_point_index,
                                                                              max_player_height_in_pixels,
-                                                                             player_heights[player_id]
+                                                                             player_heights.get(player_id, constants.PLAYER_1_HEIGHT_METERS)
                                                                              )
 
                 output_player_bboxes_dict[player_id] = mini_court_player_position
@@ -241,7 +251,7 @@ class MiniCourt():
                                                                                  closest_key_point,
                                                                                  closest_key_point_index,
                                                                                  max_player_height_in_pixels,
-                                                                                 player_heights[player_id]
+                                                                                 player_heights.get(player_id, constants.PLAYER_1_HEIGHT_METERS)
                                                                                  )
                     output_ball_boxes.append({1: mini_court_player_position})
             output_player_boxes.append(output_player_bboxes_dict)
