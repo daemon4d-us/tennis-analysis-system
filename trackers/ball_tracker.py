@@ -50,7 +50,9 @@ class BallTracker:
                         change_count += 1
 
                 if change_count > minimum_change_frames_for_hit - 1:
-                    df_ball_positions['ball_hit'].iloc[i] = 1
+                    # pandas 3.0 Copy-on-Write: chained assignment silently no-ops.
+                    # Use single-block .loc assignment so the hit actually records.
+                    df_ball_positions.loc[i, 'ball_hit'] = 1
 
         frame_nums_with_ball_hits = df_ball_positions[df_ball_positions['ball_hit'] == 1].index.tolist()
 

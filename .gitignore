@@ -2,3 +2,14 @@ __pycache__/
 models/best.pt
 models/yolov8x.pt
 models/keypoints_model.pth
+
+# local virtualenv
+tennis_env/
+# root model symlink (weights live under models/, already ignored)
+/yolov8x.pt
+# generated per-video detection caches
+tracker_stubs/
+# rendered output videos
+output_videos/
+# local sample clips (large / symlinked to external assets)
+inputs/sample2*.mp4

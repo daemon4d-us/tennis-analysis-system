@@ -40,9 +40,14 @@ class CourtLineDetector:
             cv2.circle(image, (x, y), 5, (0, 0, 255), -1)
         return image
 
-    def draw_keypoints_on_video(self, video_frames, keypoints):
+    def draw_keypoints_on_video(self, video_frames, keypoints, draw_mask=None):
+        # keypoints are predicted once on frame 0 and only valid while the static
+        # play camera is showing the court. On cutaways (replays/close-ups) they
+        # land on arbitrary spots, so skip drawing there. draw_mask[i] truthy ->
+        # draw on frame i; None -> draw on every frame (legacy behaviour).
         output_video_frames = []
-        for frame in video_frames:
-            frame = self.draw_keypoints(frame, keypoints)
+        for i, frame in enumerate(video_frames):
+            if draw_mask is None or draw_mask[i]:
+                frame = self.draw_keypoints(frame, keypoints)
             output_video_frames.append(frame)
         return output_video_frames
