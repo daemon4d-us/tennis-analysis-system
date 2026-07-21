@@ -28,7 +28,10 @@ def main():
     ap.add_argument("--overlay", default=None)
     ap.add_argument("--cand-csv", default=None,
                     help="also write top-k heatmap peaks per frame, for smooth_track")
-    ap.add_argument("--topk", type=int, default=5, help="peaks per frame for --cand-csv")
+    ap.add_argument("--topk", type=int, default=20, help="peaks per frame for --cand-csv")
+    ap.add_argument("--nms-radius", type=int, default=14,
+                    help="suppression box radius in heatmap px; too small and all "
+                         "k peaks come from one blob instead of k hypotheses")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -76,7 +79,7 @@ def main():
                 x, y, score = heatmap_to_xy(prob, ow, oh, args.thresh)
                 if cwr is not None:
                     for ci, (cx, cy, cs) in enumerate(
-                            heatmap_peaks(prob, ow, oh, args.topk)):
+                            heatmap_peaks(prob, ow, oh, args.topk, args.nms_radius)):
                         cwr.writerow([idx, ci, round(cx, 2), round(cy, 2), round(cs, 4)])
             wr.writerow([idx, "" if x is None else round(x, 2),
                          "" if y is None else round(y, 2), round(score, 4)])
