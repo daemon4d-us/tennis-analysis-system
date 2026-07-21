@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 import torch
 
-from ball_tracking.tracknet import TrackNet, heatmap_to_xy
+from ball_tracking.tracknet import TrackNet, heatmap_peaks, heatmap_to_xy
 
 
 def main():
@@ -26,6 +26,9 @@ def main():
     ap.add_argument("--thresh", type=float, default=0.5)
     ap.add_argument("--out-csv", required=True)
     ap.add_argument("--overlay", default=None)
+    ap.add_argument("--cand-csv", default=None,
+                    help="also write top-k heatmap peaks per frame, for smooth_track")
+    ap.add_argument("--topk", type=int, default=5, help="peaks per frame for --cand-csv")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -44,6 +47,12 @@ def main():
         os.makedirs(os.path.dirname(args.overlay) or ".", exist_ok=True)
         writer = cv2.VideoWriter(args.overlay, cv2.VideoWriter_fourcc(*"mp4v"), fps, (ow, oh))
     os.makedirs(os.path.dirname(args.out_csv) or ".", exist_ok=True)
+
+    cf = cwr = None
+    if args.cand_csv:
+        os.makedirs(os.path.dirname(args.cand_csv) or ".", exist_ok=True)
+        cf = open(args.cand_csv, "w", newline="")
+        cwr = csv.writer(cf); cwr.writerow(["frame", "cand", "x", "y", "score"])
 
     buf = []  # last up-to-3 resized RGB frames
     n_hit = 0
@@ -65,6 +74,10 @@ def main():
                 inp = torch.from_numpy(inp).permute(2, 0, 1)[None].to(device)
                 prob = torch.sigmoid(model(inp))[0, 0]
                 x, y, score = heatmap_to_xy(prob, ow, oh, args.thresh)
+                if cwr is not None:
+                    for ci, (cx, cy, cs) in enumerate(
+                            heatmap_peaks(prob, ow, oh, args.topk)):
+                        cwr.writerow([idx, ci, round(cx, 2), round(cy, 2), round(cs, 4)])
             wr.writerow([idx, "" if x is None else round(x, 2),
                          "" if y is None else round(y, 2), round(score, 4)])
             if x is not None:
@@ -77,6 +90,9 @@ def main():
     cap.release()
     if writer is not None:
         writer.release()
+    if cf is not None:
+        cf.close()
+        print(f"candidates (top-{args.topk}) -> {args.cand_csv}")
     print(f"{args.video}: ball found in {n_hit}/{idx} frames ({100*n_hit/max(idx,1):.1f}%) -> {args.out_csv}")
 
 

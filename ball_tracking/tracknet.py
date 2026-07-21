@@ -72,6 +72,35 @@ def heatmap_to_xy(heatmap, orig_w, orig_h, thresh=0.5):
     return px * orig_w / w, py * orig_h / h, score
 
 
+@torch.no_grad()
+def heatmap_peaks(heatmap, orig_w, orig_h, k=5, nms_radius=4, min_score=0.05):
+    """Top-k local maxima of a (H,W) probability heatmap -> [(x, y, score), ...].
+
+    The single argmax is not recoverable if it lands on a distractor — net-post
+    logos and line intersections look ball-like and routinely outscore the real
+    ball. Emitting the runners-up lets a downstream tracker pick the candidate
+    that fits the trajectory instead of the one that merely scored highest.
+
+    Greedy peak-picking with box suppression: take the max, blank a
+    (2*nms_radius+1)^2 box around it so the same blob can't be returned twice,
+    repeat. Returned in descending score order, possibly fewer than k.
+    """
+    h, w = heatmap.shape[-2:]
+    hm = heatmap.reshape(h, w).clone()
+    out = []
+    for _ in range(k):
+        idx = int(torch.argmax(hm))
+        score = float(hm.reshape(-1)[idx])
+        if score < min_score:
+            break
+        py, px = divmod(idx, w)
+        out.append((px * orig_w / w, py * orig_h / h, score))
+        y0, y1 = max(0, py - nms_radius), min(h, py + nms_radius + 1)
+        x0, x1 = max(0, px - nms_radius), min(w, px + nms_radius + 1)
+        hm[y0:y1, x0:x1] = -1.0
+    return out
+
+
 if __name__ == "__main__":
     # quick shape/VRAM sanity check
     dev = "cuda" if torch.cuda.is_available() else "cpu"
