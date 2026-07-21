@@ -21,7 +21,10 @@
 
 set -euo pipefail
 
-PY="${PY:-python}"
+# Many cloud images ship python3 with no `python` shim.
+if [[ -z "${PY:-}" ]]; then
+  if command -v python >/dev/null 2>&1; then PY=python; else PY=python3; fi
+fi
 DATA="${DATA:-ball_tracking/dataset}"
 OUT="${OUT:-ball_tracking/runs/tracknet_v1}"
 EPOCHS="${EPOCHS:-40}"
