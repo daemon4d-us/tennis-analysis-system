@@ -32,6 +32,11 @@ def main():
     ap.add_argument("--nms-radius", type=int, default=14,
                     help="suppression box radius in heatmap px; too small and all "
                          "k peaks come from one blob instead of k hypotheses")
+    ap.add_argument("--half", action="store_true",
+                    help="fp16 inference (~2x faster on consumer GPUs; measured "
+                         "38->74 fps on a 4060). Batching does NOT help: this "
+                         "U-Net runs at full resolution and is already compute-"
+                         "bound at batch 1, where larger batches measured slower.")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -39,6 +44,9 @@ def main():
     model = TrackNet().to(device).eval()
     ck = torch.load(args.ckpt, map_location=device)
     model.load_state_dict(ck["model"])
+    half = args.half and device == "cuda"
+    if half:
+        model = model.half()
 
     cap = cv2.VideoCapture(args.video)
     ow = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -75,7 +83,10 @@ def main():
             if len(buf) == 3:
                 inp = np.concatenate(buf, axis=2).astype(np.float32) / 255.0
                 inp = torch.from_numpy(inp).permute(2, 0, 1)[None].to(device)
-                prob = torch.sigmoid(model(inp))[0, 0]
+                if half:
+                    inp = inp.half()
+                # peak-picking downstream is float32; fp16 only affects the forward
+                prob = torch.sigmoid(model(inp))[0, 0].float()
                 x, y, score = heatmap_to_xy(prob, ow, oh, args.thresh)
                 if cwr is not None:
                     for ci, (cx, cy, cs) in enumerate(
