@@ -100,11 +100,17 @@ def main():
     ap.add_argument("--out-dir", default="ball_tracking/labels")
     ap.add_argument("--min-run", type=int, default=5,
                     help="drop tracked runs shorter than this")
+    ap.add_argument("--stride", type=int, default=1,
+                    help="keep every Nth frame within a run; adjacent frames are "
+                         "near-duplicates, so this cuts samples not information")
     ap.add_argument("--tol", type=float, default=12.0,
                     help="px tolerance for the YOLO agreement check")
     ap.add_argument("--neg-sim", type=float, default=0.25,
                     help="non-play frames below this play-camera similarity become negatives")
     ap.add_argument("--neg-stride", type=int, default=10)
+    # NB: the default --max-neg used to bind on every long clip, yielding 3%
+    # negatives against 28% in the bootstrap dataset. Absence supervision is
+    # exactly what this model lacks, so keep an eye on the ratio.
     ap.add_argument("--max-neg", type=int, default=800)
     args = ap.parse_args()
 
@@ -117,6 +123,21 @@ def main():
     kept = runs_of(track.keys(), args.min_run)
     print(f"tracked={len(track)}  kept in runs>={args.min_run}: {len(kept)} "
           f"({100*len(kept)/max(len(track),1):.1f}%)")
+    if args.stride > 1:
+        # Consecutive frames inside a run are near-duplicates, so training on
+        # all of them mostly buys epoch time. Striding does not shrink the
+        # dataset on disk (prepare_dataset still extracts f-2,f-1,f, and those
+        # windows overlap into the same contiguous range) — it cuts samples.
+        strided, cur = [], []
+        for f in kept:
+            if cur and f == cur[-1] + 1:
+                cur.append(f)
+            else:
+                strided.extend(cur[::args.stride])
+                cur = [f]
+        strided.extend(cur[::args.stride])
+        kept = strided
+        print(f"  stride {args.stride}: {len(kept)} positives")
 
     ag = agreement({f: track[f] for f in kept}, args.yolo, args.tol)
     if ag:
