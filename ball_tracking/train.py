@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, random_split
+from torch.utils.data import DataLoader, Subset, random_split
 
 from ball_tracking.tracknet import TrackNet
 from ball_tracking.dataset import TrackNetDataset
@@ -55,7 +55,7 @@ def evaluate(model, loader, device, tol):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="dataset root from prepare_dataset.py")
-    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--res", type=int, nargs=2, default=[288, 512])
     ap.add_argument("--sigma", type=float, default=3.0)
@@ -63,7 +63,10 @@ def main():
     ap.add_argument("--pos-weight", type=float, default=200.0)
     ap.add_argument("--tol", type=float, default=6.0, help="hit tolerance px at net res")
     ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--val-frac", type=float, default=0.1)
+    ap.add_argument("--val-frac", type=float, default=0.1,
+                    help="only used when --val-clip is absent")
+    ap.add_argument("--val-clip", default=None,
+                    help="substring of clip_stem to hold out entirely for validation")
     ap.add_argument("--amp", action="store_true")
     ap.add_argument("--out", default="ball_tracking/runs/tracknet_v1")
     ap.add_argument("--max-steps", type=int, default=None, help="smoke-test cap")
@@ -73,10 +76,25 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     ds = TrackNetDataset(args.data, res=tuple(args.res), sigma=args.sigma)
-    n_val = max(1, int(len(ds) * args.val_frac))
-    n_tr = len(ds) - n_val
-    g = torch.Generator().manual_seed(0)
-    tr, va = random_split(ds, [n_tr, n_val], generator=g)
+    if args.val_clip:
+        # Hold out whole clips. random_split puts frame f in train and f+1 in
+        # val -- consecutive frames of the same rally, nearly identical images
+        # -- so its val_acc measures memorisation, not generalisation.
+        vi = [i for i, s in enumerate(ds.samples) if args.val_clip in s[0]]
+        ti = [i for i, s in enumerate(ds.samples) if args.val_clip not in s[0]]
+        if not vi:
+            raise SystemExit(f"--val-clip {args.val_clip!r} matched no clip_stem")
+        held = sorted({ds.samples[i][0] for i in vi})
+        print(f"held out {len(held)} clip(s) for val: {', '.join(h[:40] for h in held)}")
+        tr, va = Subset(ds, ti), Subset(ds, vi)
+        n_tr, n_val = len(ti), len(vi)
+    else:
+        print("WARNING: random_split leaks adjacent frames between train and val; "
+              "val_acc will be optimistic. Prefer --val-clip.")
+        n_val = max(1, int(len(ds) * args.val_frac))
+        n_tr = len(ds) - n_val
+        g = torch.Generator().manual_seed(0)
+        tr, va = random_split(ds, [n_tr, n_val], generator=g)
     tl = DataLoader(tr, batch_size=args.batch, shuffle=True, num_workers=args.workers, pin_memory=True, drop_last=True)
     vl = DataLoader(va, batch_size=args.batch, shuffle=False, num_workers=args.workers, pin_memory=True)
     print(f"device={device}  samples: train={n_tr} val={n_val}")
